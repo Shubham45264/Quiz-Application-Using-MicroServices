@@ -1,6 +1,5 @@
 package com.example.questionservice.service;
 
-
 import com.example.questionservice.dao.QuestionDao;
 import com.example.questionservice.model.Question;
 import com.example.questionservice.model.QuestionWrapper;
@@ -8,7 +7,6 @@ import com.example.questionservice.model.Response;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -18,80 +16,73 @@ import java.util.List;
 public class QuestionService {
 
     @Autowired
-    QuestionDao questionDao;
-    private Object wrappper;
+    private QuestionDao questionDao;
 
     public ResponseEntity<List<Question>> getAllQuestions() {
-        try {
-            return new ResponseEntity<>(questionDao.findAll(), HttpStatus.OK);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return new ResponseEntity<>(new ArrayList<>(), HttpStatus.BAD_REQUEST);
-
+        return new ResponseEntity<>(questionDao.findAll(), HttpStatus.OK);
     }
 
     public ResponseEntity<List<Question>> getQuestionsByCategory(String category) {
-        try {
-            return new ResponseEntity<>(questionDao.findByCategory(category), HttpStatus.OK);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return new ResponseEntity<>(new ArrayList<>(), HttpStatus.BAD_REQUEST);
+        return new ResponseEntity<>(questionDao.findByCategory(category), HttpStatus.OK);
     }
 
-    public ResponseEntity<String> addQuestion(@NonNull Question question) {
+    public ResponseEntity<String> addQuestion(Question question) {
         questionDao.save(question);
-        try {
-            return new ResponseEntity<>("Question added successfully", HttpStatus.CREATED);
-            // return new ResponseEntity<>(questionDao.findByCategory(category),
-            // HttpStatus.OK);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return new ResponseEntity<>("Question not added", HttpStatus.BAD_REQUEST);
-
+        return new ResponseEntity<>("Question added successfully", HttpStatus.CREATED);
     }
 
     public ResponseEntity<List<Integer>> getQuestionsForQuiz(String categoryName, Integer numQuestions) {
-        List<Integer> questions = questionDao.findRandomQuestionsByCategory(categoryName, numQuestions);
-        return new  ResponseEntity<>(questions, HttpStatus.OK);
+        if (categoryName == null || categoryName.isBlank() || numQuestions == null || numQuestions <= 0) {
+            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+        }
 
-
-
-
+        List<Integer> questionIds = questionDao.findRandomQuestionsByCategory(categoryName, numQuestions);
+        return new ResponseEntity<>(questionIds, HttpStatus.OK);
     }
 
     public ResponseEntity<List<QuestionWrapper>> getQuestionsFromId(List<Integer> questionIds) {
         List<QuestionWrapper> wrappers = new ArrayList<>();
-        List<Question> questions = new ArrayList<>();
 
-        for(Integer id : questionIds){
-            questions.add(questionDao.findById(id).get());
-        }
+        for (Integer id : questionIds) {
+            Question question = questionDao.findById(id).orElse(null);
+            if (question == null) {
+                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            }
 
-        for(Question question : questions){
-            QuestionWrapper wrapper = new QuestionWrapper();
-            wrapper.setId(question.getId());
-            wrapper.setQuestionTitle(question.getQuestionTitle());
-            wrapper.setOption1(question.getOption1());
-            wrapper.setOption2(question.getOption2());
-            wrapper.setOption3(question.getOption3());
-            wrapper.setOption4(question.getOption4());
-            wrappers.add(wrapper);
-
+            wrappers.add(new QuestionWrapper(
+                    question.getId(),
+                    question.getQuestionTitle(),
+                    question.getOption1(),
+                    question.getOption2(),
+                    question.getOption3(),
+                    question.getOption4()
+            ));
         }
 
         return new ResponseEntity<>(wrappers, HttpStatus.OK);
     }
 
     public ResponseEntity<Integer> getScore(List<Response> responses) {
-        int right = 0;
-        for (Response r : responses) {
-            Question question = questionDao.findById(r.getId()).get();
-            if (r.getReponse().equals(question.getRightAnswer()))
-                right++;
+        if (responses == null || responses.isEmpty()) {
+            return new ResponseEntity<>(0, HttpStatus.OK);
         }
-        return new ResponseEntity<>(right, HttpStatus.OK);
+
+        int score = 0;
+        for (Response res : responses) {
+            if (res.getId() == null) {
+                continue;
+            }
+
+            Question question = questionDao.findById(res.getId()).orElse(null);
+            if (question == null) {
+                return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            }
+
+            if (question.getRightAnswer().equals(res.getResponse())) {
+                score++;
+            }
+        }
+
+        return new ResponseEntity<>(score, HttpStatus.OK);
     }
 }

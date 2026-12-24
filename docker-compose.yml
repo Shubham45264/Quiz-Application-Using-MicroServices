@@ -1,0 +1,129 @@
+
+services:
+
+  # 1. Eureka Service Registry
+  service-registry:
+    build: ./service-registry
+    container_name: quiz-eureka
+    ports:
+      - "8761:8761"
+    networks:
+      - quiz-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8761/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # 2. API Gateway
+  api-gateway:
+    build: ./api-gateway
+    container_name: quiz-api-gateway
+    ports:
+      - "8765:8765"
+    depends_on:
+      service-registry:
+        condition: service_healthy
+    networks:
+      - quiz-network
+    restart: unless-stopped
+
+  # 3. Question Database
+  question-db:
+    image: postgres:16-alpine
+    container_name: quiz-question-db
+    environment:
+      POSTGRES_DB: questiondatabases
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - question-db-data:/var/lib/postgresql/data
+    networks:
+      - quiz-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d questiondatabases"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # 4. Question Service
+  question-service:
+    build: ./question-service
+    container_name: quiz-question-service
+    environment:
+      DB_HOST: question-db
+      DB_PORT: 5432
+      DB_NAME: questiondatabases
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      question-db:
+        condition: service_healthy
+      service-registry:
+        condition: service_healthy
+    networks:
+      - quiz-network
+    restart: unless-stopped
+
+  # 5. Quiz Database
+  quiz-db:
+    image: postgres:16-alpine
+    container_name: quiz-db
+    environment:
+      POSTGRES_DB: quizdatabase
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - quiz-db-data:/var/lib/postgresql/data
+    networks:
+      - quiz-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d quizdatabase"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # 6. Quiz Service
+  quiz-service:
+    build: ./quiz-service
+    container_name: quiz-service
+    environment:
+      DB_HOST: quiz-db
+      DB_PORT: 5432
+      DB_NAME: quizdatabase
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      quiz-db:
+        condition: service_healthy
+      service-registry:
+        condition: service_healthy
+    networks:
+      - quiz-network
+    restart: unless-stopped
+
+  # 7. React Frontend
+  frontend:
+    build: ./frontend
+    container_name: quiz-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - quiz-network
+    restart: unless-stopped
+
+# Shared Docker network
+networks:
+  quiz-network:
+    driver: bridge
+
+# Persistent database storage
+volumes:
+  question-db-data:
+  quiz-db-data:

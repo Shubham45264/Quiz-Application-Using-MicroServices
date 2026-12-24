@@ -8,6 +8,6 @@ import lombok.RequiredArgsConstructor;
 public class Response {
 
     private Integer id;
-    private String reponse;
+    private String response;
 
 }
