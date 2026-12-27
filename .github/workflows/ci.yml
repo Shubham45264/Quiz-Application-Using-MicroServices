@@ -1,4 +1,4 @@
-name: CI
+name: Quiz Application CI/CD
 
 on:
   push:
@@ -31,8 +31,8 @@ jobs:
         uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: 'temurin'
-          cache: 'maven'
+          distribution: temurin
+          cache: maven
           cache-dependency-path: ${{ matrix.service }}/pom.xml
 
       - name: Make Maven wrapper executable
@@ -57,7 +57,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
@@ -67,22 +67,51 @@ jobs:
         run: npm run build
 
   docker:
-    name: Docker build (${{ matrix.service }})
+    name: Build and push (${{ matrix.service }})
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    if: github.event_name == 'push'
+
+    permissions:
+      contents: read
+      id-token: write
+
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - service-registry
-          - api-gateway
-          - question-service
-          - quiz-service
-          - frontend
+        include:
+          - service: service-registry
+            repository: quiz-service-registry
+          - service: api-gateway
+            repository: quiz-api-gateway
+          - service: question-service
+            repository: quiz-question-service
+          - service: quiz-service
+            repository: quiz-service
+          - service: frontend
+            repository: quiz-frontend
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Build Docker image
-        run: docker build -t quiz-app-${{ matrix.service }}:${{ github.sha }} ./${{ matrix.service }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: ${{ matrix.repository }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $REGISTRY/$REPOSITORY:$IMAGE_TAG ./${{ matrix.service }}
+          docker tag $REGISTRY/$REPOSITORY:$IMAGE_TAG $REGISTRY/$REPOSITORY:latest
+          docker push $REGISTRY/$REPOSITORY:$IMAGE_TAG
+          docker push $REGISTRY/$REPOSITORY:latest
